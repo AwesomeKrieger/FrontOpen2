@@ -316,4 +316,45 @@ describe("PackedUnitUpdates", () => {
       /Unknown packed unit type int: 999/,
     );
   });
+
+  // Regression: robot factories and drones crashed the whole game because the
+  // packed unit-update table predated them — every tick a Drone or
+  // RobotFactory existed, the worker threw "Unknown UnitType" while packing
+  // and froze the sim (the reported "robot factory placement crashes" bug).
+  for (const type of [UnitType.Drone, UnitType.RobotFactory]) {
+    it(`packs and unpacks a ${type} update`, () => {
+      const original: UnitUpdate = {
+        type: GameUpdateType.Unit,
+        unitType: type,
+        troops: 100,
+        id: 7,
+        ownerID: 3,
+        lastOwnerID: undefined,
+        pos: 55,
+        lastPos: 54,
+        isActive: true,
+        reachedTarget: false,
+        targetable: true,
+        markedForDeletion: false,
+        targetUnitId: undefined,
+        targetTile: 44,
+        health: 500,
+        underConstruction: true,
+        level: 1,
+        hasTrainStation: false,
+        trainType: undefined,
+        loaded: undefined,
+        missileTimerQueue: [],
+        warshipState: undefined,
+        transportShipState: undefined,
+        nukeState: undefined,
+        samUpgrade: undefined,
+      };
+      const { packedUnitUpdates } = packUnitUpdatesFn([original]);
+      const decoder = new PackedUnitUpdateDecoder(packedUnitUpdates, 0);
+      const unpacked = decoder.toUnitUpdate();
+      unpacked.missileTimerQueue = [];
+      expect(unpacked).toEqual(original);
+    });
+  }
 });
