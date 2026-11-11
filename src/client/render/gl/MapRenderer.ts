@@ -257,6 +257,9 @@ export class MapRenderer {
   setAttackTroopLabels(labels: AttackTroopLabel[]): void {
     this.renderer?.setAttackTroopLabels(labels);
   }
+  setGarrisonLabels(labels: AttackTroopLabel[]): void {
+    this.renderer?.setGarrisonLabels(labels);
+  }
   applyBonusEvents(events: BonusEvent[]): void {
     this.renderer?.applyBonusEvents(events);
   }

@@ -3,6 +3,7 @@ import { Controller } from "../Controller";
 import { AmbienceController } from "../controllers/AmbienceController";
 import { AttackingTroopsController } from "../controllers/AttackingTroopsController";
 import { BuildPreviewController } from "../controllers/BuildPreviewController";
+import { GarrisonBannerController } from "../controllers/GarrisonBannerController";
 import { HoverHighlightController } from "../controllers/HoverHighlightController";
 import { LiveStatsController } from "../controllers/LiveStatsController";
 import { MapLayerController } from "../controllers/MapLayerController";
@@ -33,6 +34,7 @@ import { EmojiTable } from "./layers/EmojiTable";
 import { EventsDisplay } from "./layers/EventsDisplay";
 import { GameLeftSidebar } from "./layers/GameLeftSidebar";
 import { GameRightSidebar } from "./layers/GameRightSidebar";
+import { GarrisonPanel } from "./layers/GarrisonPanel";
 import { HeadsUpMessage } from "./layers/HeadsUpMessage";
 import { ImmunityTimer } from "./layers/ImmunityTimer";
 import { InGamePromo } from "./layers/InGamePromo";
@@ -100,6 +102,15 @@ export function createRenderer(
   }
   researchTree.game = game;
   researchTree.eventBus = eventBus;
+
+  const garrisonPanel = document.querySelector(
+    "garrison-panel",
+  ) as GarrisonPanel;
+  if (!garrisonPanel || !(garrisonPanel instanceof GarrisonPanel)) {
+    console.error("GarrisonPanel element not found in the DOM");
+  }
+  garrisonPanel.game = game;
+  garrisonPanel.eventBus = eventBus;
 
   const gameLeftSidebar = document.querySelector(
     "game-left-sidebar",
@@ -357,6 +368,7 @@ export function createRenderer(
     new StructureHighlightController(eventBus, view),
     new ViewModeController(eventBus, view),
     new AttackingTroopsController(game, eventBus, userSettings, view),
+    new GarrisonBannerController(game, view),
     new SoundEffectController(game, eventBus),
     new AmbienceController(game, eventBus, transformHandler),
     ...(mapLayerController ? [mapLayerController] : []),
@@ -366,6 +378,7 @@ export function createRenderer(
     chatDisplay,
     buildMenu,
     researchTree,
+    garrisonPanel,
     new MainRadialMenu(
       eventBus,
       game,

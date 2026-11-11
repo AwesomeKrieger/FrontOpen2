@@ -37,6 +37,12 @@ export interface AttackLogicInput {
   } | null;
   /** A defense post owned by the defender is in range of the tile. */
   defenderHasDefensePost: boolean;
+  /**
+   * Troops stationed in a defender garrison within defense range of the tile,
+   * or 0 when none. The garrison defends the border and drains as it fights,
+   * so the bonus only holds while there is stock.
+   */
+  defenderGarrisonStock: number;
   /** Fraction of land tiles with fallout, or null if the tile has no fallout. */
   falloutRatio: number | null;
   /** Tiles on the attack front this tick (plus jitter); fixed for the tick. */
@@ -145,6 +151,61 @@ export class EngineConfig extends Config {
 
   defensePostSpeedBonus(): number {
     return 3;
+  }
+
+  // Garnison tunables — spatial troop distribution: stationed troops defend
+  // the local border and supply local attacks; the global pool + far-off
+  // garrisons do not help instantly.
+
+  /** Attacker-loss multiplier while a stocked garrison defends the tile. */
+  garrisonDefenseBonus(): number {
+    return 3;
+  }
+
+  /** Push-cost multiplier while a stocked garrison defends the tile. */
+  garrisonSpeedBonus(): number {
+    return 2;
+  }
+
+  /** Distance (tiles) within which a defender's garrison defends a tile. */
+  garrisonDefenseRadius(): number {
+    return 30;
+  }
+
+  /** Distance (tiles) at which a player's garrisons supply an attack zone. */
+  garrisonSupplyRadius(): number {
+    return 40;
+  }
+
+  /** Retreating survivors fall back to the nearest garrison within this
+   *  distance of the departure front, else to the global pool. */
+  garrisonRetreatRadius(): number {
+    return 60;
+  }
+
+  /** Land redeploy march: ticks per euclidean tile (10 ticks = 1 second). */
+  garrisonMarchTicksPerTile(): number {
+    return 6;
+  }
+
+  /** Rail redeploy runs this fraction of the march time per tile. */
+  garrisonRailSpeedFactor(): number {
+    return 0.3;
+  }
+
+  /** Air (airlift) redeploy runs this fraction of the march time per tile. */
+  garrisonAirSpeedFactor(): number {
+    return 0.15;
+  }
+
+  /** Even adjacent garrisons march this long, so transfers take visible time. */
+  garrisonMinTravelTicks(): number {
+    return 50;
+  }
+
+  /** Max stationed troops per garrison level. */
+  garrisonMaxTroopsPerLevel(): number {
+    return 5_000;
   }
 
   playerTeams(): TeamCountConfig {
@@ -409,6 +470,13 @@ export class EngineConfig extends Config {
           (numUnits: number) => Math.min(6_000_000, (numUnits + 1) * 2_000_000),
           UnitType.RobotFactory,
         );
+      case UnitType.Garrison:
+        // Priced like a Defense Post — it's the defensive counterpart, a
+        // cheap border post to hold troops.
+        return this.costWrapper(
+          (numUnits: number) => Math.min(250_000, (numUnits + 1) * 50_000),
+          UnitType.Garrison,
+        );
       case UnitType.TransportShip:
       case UnitType.Shell:
       case UnitType.SAMMissile:
@@ -550,6 +618,14 @@ export class EngineConfig extends Config {
     if (defender !== null && input.defenderHasDefensePost) {
       mag *= this.defensePostDefenseBonus();
       tileCost *= this.defensePostSpeedBonus();
+    }
+    if (defender !== null && input.defenderGarrisonStock > 0) {
+      // Stationed troops at the border fight back themselves: the attack is
+      // both more expensive for the attacker and slower. The garrison itself
+      // drains as it fights (AttackExecution), so the bonus collapses once
+      // the stock is spent.
+      mag *= this.garrisonDefenseBonus();
+      tileCost *= this.garrisonSpeedBonus();
     }
     if (input.falloutRatio !== null) {
       const fallout = this.falloutDefenseModifier(input.falloutRatio);

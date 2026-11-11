@@ -37,6 +37,8 @@ export type Intent =
   | DonateGoldIntent
   | DonateTroopsIntent
   | BuildUnitIntent
+  | GarrisonRedeployIntent
+  | GarrisonStockIntent
   | ResearchTechIntent
   | EmbargoIntent
   | QuickChatIntent
@@ -65,6 +67,10 @@ export type DonateGoldIntent = z.infer<typeof DonateGoldIntentSchema>;
 export type DonateTroopsIntent = z.infer<typeof DonateTroopIntentSchema>;
 export type EmbargoIntent = z.infer<typeof EmbargoIntentSchema>;
 export type BuildUnitIntent = z.infer<typeof BuildUnitIntentSchema>;
+export type GarrisonRedeployIntent = z.infer<
+  typeof GarrisonRedeployIntentSchema
+>;
+export type GarrisonStockIntent = z.infer<typeof GarrisonStockIntentSchema>;
 export type ResearchTechIntent = z.infer<typeof ResearchTechIntentSchema>;
 export type UpgradeStructureIntent = z.infer<
   typeof UpgradeStructureIntentSchema
@@ -501,6 +507,21 @@ export const BuildUnitIntentSchema = z.object({
   amount: zb.uint({ min: 1, max: MAX_UPGRADE_AMOUNT }).optional(),
 });
 
+export const GarrisonRedeployIntentSchema = z.object({
+  type: z.literal("garrison_redeploy"),
+  sourceUnitID: zb.uint(),
+  destUnitID: zb.uint(),
+  // Fractional allies: troops are fractional throughout the sim.
+  troops: zb.float({ min: 0 }),
+  mode: z.enum(["land", "rail", "air"]),
+});
+
+export const GarrisonStockIntentSchema = z.object({
+  type: z.literal("garrison_stock"),
+  unitID: zb.uint(),
+  troops: zb.float({ min: 0 }),
+});
+
 export const ResearchTechIntentSchema = z.object({
   type: z.literal("research_tech"),
   tech: z.enum(TechId),
@@ -590,6 +611,8 @@ export const IntentSchema = z.discriminatedUnion("type", [
   DonateGoldIntentSchema,
   DonateTroopIntentSchema,
   BuildUnitIntentSchema,
+  GarrisonRedeployIntentSchema,
+  GarrisonStockIntentSchema,
   ResearchTechIntentSchema,
   UpgradeStructureIntentSchema,
   EmbargoIntentSchema,

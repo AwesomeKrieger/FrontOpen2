@@ -44,6 +44,7 @@ import {
   planeIcon,
   droneIcon,
   robotFactoryIcon,
+  garrisonIcon,
   warshipIcon,
 } from "../HotbarIcons";
 import { TutorialHighlight, TutorialHighlightEvent } from "../Tutorial";
@@ -74,6 +75,7 @@ export class UnitDisplay extends LitElement implements Controller {
   private _plane = 0;
   private _drone = 0;
   private _robotFactory = 0;
+  private _garrison = 0;
   /** Live robot stock produced by robot factories. */
   private _robots = 0;
   /** Live research balance for the build bar's research button. */
@@ -491,6 +493,7 @@ export class UnitDisplay extends LitElement implements Controller {
     this._plane = player.units(UnitType.Plane).length;
     this._drone = player.units(UnitType.Drone).length;
     this._robotFactory = player.totalUnitLevels(UnitType.RobotFactory);
+    this._garrison = player.totalUnitLevels(UnitType.Garrison);
     this._robots = player.robots();
     this._factories = player.totalUnitLevels(UnitType.Factory);
     this._warships = player.totalUnitLevels(UnitType.Warship);
@@ -638,6 +641,13 @@ export class UnitDisplay extends LitElement implements Controller {
               this._robotFactory,
               UnitType.RobotFactory,
               "robot_factory",
+              "",
+            )}
+            ${this.renderUnitItem(
+              garrisonIcon,
+              this._garrison,
+              UnitType.Garrison,
+              "garrison",
               "",
             )}
             ${this.renderUnitItem(

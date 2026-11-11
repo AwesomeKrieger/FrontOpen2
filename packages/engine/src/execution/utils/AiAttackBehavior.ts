@@ -111,7 +111,42 @@ export abstract class AiAttackBehavior {
   }
 
   shouldAttack(other: Player | TerraNullius): boolean {
-    return true;
+    if (!other.isPlayer()) return true;
+    // Garrison-aware aggression: the target's posted defenders are visible
+    // (garrison banners are public info). A strongly stocked frontier is
+    // avoided in favor of whoever left their borders under-garrisoned.
+    const stock = this.defendedBorderStock(other);
+    return stock === 0 || this.player.troops() > stock * 2;
+  }
+
+  /**
+   * Troops the target openly keeps stationed in stocked garrisons near this
+   * player's border — bot attacks are based on the visible garrisons: a
+   * strongly defended frontier is skipped in favor of softer neighbors.
+   * Samples the border (every 4th tile) so the check stays cheap.
+   */
+  protected defendedBorderStock(other: Player): number {
+    const radius = this.game.config().garrisonDefenseRadius();
+    let worstStock = 0;
+    let sampled = 0;
+    for (const border of this.player.borderTiles()) {
+      if ((sampled++ & 3) !== 0) continue;
+      for (const { unit } of this.game.nearbyUnits(
+        border,
+        radius,
+        UnitType.Garrison,
+      )) {
+        if (
+          unit.owner() === other &&
+          unit.isActive() &&
+          !unit.isUnderConstruction() &&
+          unit.troops() > 0
+        ) {
+          worstStock = Math.max(worstStock, unit.troops());
+        }
+      }
+    }
+    return worstStock;
   }
 
   /**

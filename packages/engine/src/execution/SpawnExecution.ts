@@ -4,6 +4,7 @@ import {
   PlayerInfo,
   PlayerType,
   SpawnArea,
+  UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameID } from "@openfront/engine-api/Schemas";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
@@ -118,6 +119,17 @@ export class SpawnExecution implements Execution {
 
     player.setSpawnTile(spawn.center);
     this.mg.stats().recordSpawnTile(player, spawn.center);
+
+    // Every player starts with one garrison at the spawn tile: the quarters
+    // that hold troops, defend the spawn area and raid its surroundings.
+    // The first garrison is paid by the game: the purchase is pre-funded so
+    // buildUnit's charge nets out to zero for any starting balance, and the
+    // player is left exactly as rich as before.
+    const garrisonCost = this.mg
+      .unitInfo(UnitType.Garrison)
+      .cost(this.mg, player);
+    player.addGold(garrisonCost);
+    player.buildUnit(UnitType.Garrison, spawn.center, {});
 
     if (
       this.mg.config().gameConfig().gameType === GameType.Singleplayer &&

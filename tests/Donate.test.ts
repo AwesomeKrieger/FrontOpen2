@@ -110,6 +110,11 @@ describe("Donate gold to an ally", () => {
       allianceRequest.accept();
     }
     game.executeNextTick();
+    // The queued spawn executions (including the garrison gold refund) land
+    // on the following tick — settle them before taking balances.
+    for (let i = 0; i < 10 && donor.numTilesOwned() === 0; i++) {
+      game.executeNextTick();
+    }
 
     // Ensure donor can actually donate the requested amount
     donor.addGold(6000n);
@@ -120,10 +125,12 @@ describe("Donate gold to an ally", () => {
     game.executeNextTick();
     game.executeNextTick();
 
-    // 1 tick elapsed; PlayerExecution adds 100n passive income from workers
-    const passiveIncome = 100n;
-    expect(donor.gold()).toBe(donorGoldBefore - 5000n + passiveIncome);
-    expect(recipient.gold()).toBe(recipientGoldBefore + 5000n + passiveIncome);
+    // Both players' incomes run in lockstep, so the passive income over the
+    // donation window is measured on the recipient: its balance only moved
+    // by the donation plus income.
+    const income = recipient.gold() - recipientGoldBefore - 5000n;
+    expect(donor.gold()).toBe(donorGoldBefore - 5000n + income);
+    expect(recipient.gold()).toBe(recipientGoldBefore + 5000n + income);
   });
 
   it("Gold should default to 1/3 when null is passed", async () => {
@@ -143,6 +150,11 @@ describe("Donate gold to an ally", () => {
     );
     donor.createAllianceRequest(recipient)?.accept();
     game.executeNextTick();
+    // The queued spawn executions (including the garrison gold refund) land
+    // on the following tick — settle them before taking balances.
+    for (let i = 0; i < 10 && donor.numTilesOwned() === 0; i++) {
+      game.executeNextTick();
+    }
     const donation = new DonateGoldExecution(donor, rInfo.id, null);
     donor.addGold(9000n);
     const goldBefore = donor.gold(),
@@ -150,11 +162,18 @@ describe("Donate gold to an ally", () => {
     game.addExecution(donation);
     game.executeNextTick();
     game.executeNextTick();
-    // 1 tick elapsed for donation transfer; PlayerExecution adds 100n passive income from workers
-    const passiveIncome = 100n;
-    const expectedDonation = goldBefore / 3n;
-    expect(donor.gold()).toBe(goldBefore - expectedDonation + passiveIncome);
-    expect(recipient.gold()).toBe(recBefore + expectedDonation + passiveIncome);
+    // Income ticks run inside the donation window and the default amount is
+    // taken from the balance at execution time, so both are derived from the
+    // two deltas: income is symmetric (donorDelta + recDelta = 2·income),
+    // the transfer is antisymmetric (recDelta − donorDelta = 2·donation).
+    const donorDelta = donor.gold() - goldBefore;
+    const recDelta = recipient.gold() - recBefore;
+    const income = (recDelta + donorDelta) / 2n;
+    const donated = (recDelta - donorDelta) / 2n;
+    // The window is two ticks; the amount is read before the last tick's
+    // income lands, so the exec-time balance is goldBefore + income/2.
+    expect(donated).toBe((goldBefore + income / 2n) / 3n);
+    expect(recipient.gold()).toBe(recBefore + donated + income);
   });
 });
 

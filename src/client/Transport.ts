@@ -146,6 +146,24 @@ export class BuildUnitIntentEvent implements GameEvent {
   ) {}
 }
 
+/** Move stationed troops from one own garrison to another. */
+export class GarrisonRedeployIntentEvent implements GameEvent {
+  constructor(
+    public readonly sourceUnitID: number,
+    public readonly destUnitID: number,
+    public readonly troops: number,
+    public readonly mode: "land" | "rail" | "air",
+  ) {}
+}
+
+/** Station pool troops into one own garrison (instant, like recruiting). */
+export class GarrisonStockIntentEvent implements GameEvent {
+  constructor(
+    public readonly unitID: number,
+    public readonly troops: number,
+  ) {}
+}
+
 export class SendTargetPlayerIntentEvent implements GameEvent {
   constructor(public readonly targetID: PlayerID) {}
 }
@@ -348,6 +366,12 @@ export class Transport {
       this.onSendEmbargoAllIntent(e),
     );
     this.subscribe(BuildUnitIntentEvent, (e) => this.onBuildUnitIntent(e));
+    this.subscribe(GarrisonRedeployIntentEvent, (e) =>
+      this.onGarrisonRedeployIntent(e),
+    );
+    this.subscribe(GarrisonStockIntentEvent, (e) =>
+      this.onGarrisonStockIntent(e),
+    );
     this.subscribe(ResearchTechIntentEvent, (e) =>
       this.onResearchTechIntent(e),
     );
@@ -912,6 +936,24 @@ export class Transport {
       tile: event.tile,
       rocketDirectionUp: event.rocketDirectionUp,
       amount: event.amount,
+    });
+  }
+
+  private onGarrisonRedeployIntent(event: GarrisonRedeployIntentEvent) {
+    this.sendIntent({
+      type: "garrison_redeploy",
+      sourceUnitID: event.sourceUnitID,
+      destUnitID: event.destUnitID,
+      troops: event.troops,
+      mode: event.mode,
+    });
+  }
+
+  private onGarrisonStockIntent(event: GarrisonStockIntentEvent) {
+    this.sendIntent({
+      type: "garrison_stock",
+      unitID: event.unitID,
+      troops: event.troops,
     });
   }
 

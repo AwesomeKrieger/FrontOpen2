@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- Banner pole -->
+  <rect x="19" y="7" width="6" height="50" rx="2" fill="#ffffff"/>
+  <!-- Finial knob -->
+  <circle cx="22" cy="8" r="4" fill="#ffffff"/>
+  <!-- Pennant flag, tapering to a point -->
+  <path d="M27 11 L56 25 L27 39 Z" fill="#e6e6e6"/>
+</svg>

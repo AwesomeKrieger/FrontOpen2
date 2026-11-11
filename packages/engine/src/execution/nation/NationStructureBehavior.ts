@@ -211,6 +211,26 @@ const PROACTIVE_DEFENSE_POST_HOSTILE_TROOP_RATIO: Partial<
 /** Random tiles tried when looking for a defense post spot */
 const DEFENSE_POST_SAMPLE_ATTEMPTS = 150;
 
+/** Ticks between two bot garrison placements — garrisons are cheap but the
+ *  placement scan is not free, and bots should spread their gold out. */
+const GARRISON_MIN_BUILD_SPACING = 100;
+/** Garrisons owned per city above which nations stop building new ones. */
+const GARRISONS_PER_CITY = 1;
+/** Random tiles tried when looking for a garrison spot */
+const GARRISON_SAMPLE_ATTEMPTS = 80;
+/** A garrison only defends what is within garrisonDefenseRadius, so the spot
+ *  sits inside that band around the hostile front. */
+const GARRISON_FRONT_MAX_DIST_RATIO = 0.6;
+/** A hostile-adjacent front only merits a garrison if at least one nearby
+ *  city can be reinforced from it; otherwise garrisons cluster at cities. */
+const CITY_GARRISON_MIN_DIST = 2;
+const CITY_GARRISON_MAX_DIST = 8;
+/** Share of its cap a nation keeps stocked in each garrison. */
+const GARRISON_TARGET_FILL_RATIO = 0.5;
+/** Bots always hold this share of troops as mobile pool; the remainder is
+ *  what they may station into garrisons. */
+const GARRISON_MIN_POOL_SHARE = 0.6;
+
 // Reusable neighbor buffer for hot loops; the simulation is single-threaded.
 const NEIGHBOR_SCRATCH: TileRef[] = [0, 0, 0, 0];
 
@@ -222,6 +242,8 @@ export class NationStructureBehavior {
   private _hasHighStartingGold: boolean | null = null;
   private _postSaveUpStartTick: number | null = null;
   private mirvWorthSavingMemo: { tick: number; worth: boolean } | null = null;
+  /** Not snapshotted: worst case after a restore is one extra scan pass. */
+  private lastGarrisonBuildTick: number | null = null;
 
   constructor(
     private random: PseudoRandom,
@@ -242,6 +264,7 @@ export class NationStructureBehavior {
       builtCrowdedMapFirstStructure: this.builtCrowdedMapFirstStructure,
       hasHighStartingGold: this._hasHighStartingGold,
       postSaveUpStartTick: this._postSaveUpStartTick,
+      lastGarrisonBuildTick: this.lastGarrisonBuildTick,
     });
   }
 
@@ -263,6 +286,8 @@ export class NationStructureBehavior {
     this.builtCrowdedMapFirstStructure = s.builtCrowdedMapFirstStructure;
     this._hasHighStartingGold = s.hasHighStartingGold;
     this._postSaveUpStartTick = s.postSaveUpStartTick;
+    // Optional for old snapshots.
+    this.lastGarrisonBuildTick = s.lastGarrisonBuildTick ?? null;
   }
 
   handleStructures(): boolean {
@@ -282,6 +307,13 @@ export class NationStructureBehavior {
         return false;
       }
     }
+
+    // Bots distribute troops before anything paced: garrisons don't count as
+    // structure placements and stationing is a plain pool transfer.
+    if (this.maybeBuildGarrison()) {
+      return true;
+    }
+    this.maybeStationTroops();
 
     if (this.isOnStructureCooldown()) {
       return false;
@@ -414,6 +446,211 @@ export class NationStructureBehavior {
       new ConstructionExecution(player, UnitType.DefensePost, tile),
     );
     return true;
+  }
+
+  /**
+   * Bots distribute their troops: they keep a stocked garrison behind
+   * frontiers that could come under attack and next to their cities, and
+   * periodically move pool troops into under-filled garrisons.
+   *
+   * Like defense posts, garrisons don't count as a paced structure placement
+   * — they don't increment placementsCount or lastStructureTick.
+   */
+  private maybeBuildGarrison(): boolean {
+    if (this.game.config().isUnitDisabled(UnitType.Garrison)) return false;
+    // Economy first: the nation places its first paced structure before it
+    // starts fortifying with garrisons.
+    if (this.placementsCount === 0) return false;
+    const player = this.player;
+    const maxGarrisons = Math.max(
+      1,
+      Math.floor(this.cityCount() * GARRISONS_PER_CITY),
+    );
+    if (player.units(UnitType.Garrison).length >= maxGarrisons) return false;
+    if (player.gold() < this.cost(UnitType.Garrison)) return false;
+    const now = this.game.ticks();
+    if (
+      this.lastGarrisonBuildTick !== null &&
+      now - this.lastGarrisonBuildTick < GARRISON_MIN_BUILD_SPACING
+    ) {
+      return false;
+    }
+
+    // Any adjacent non-friendly player with real strength (or open hostility)
+    // is a plausible attacker — that frontier should be garrisoned first.
+    const defenseRadius = this.game.config().garrisonDefenseRadius();
+    const threats = new Set<Player>();
+    for (const neighbor of player.nearby()) {
+      if (!neighbor.isPlayer() || player.isFriendly(neighbor)) continue;
+      if (
+        player.relation(neighbor) === Relation.Hostile ||
+        neighbor.troops() >= player.troops() * 0.5
+      ) {
+        threats.add(neighbor);
+      }
+    }
+
+    let tile: TileRef | null = null;
+    if (threats.size > 0) {
+      const frontTiles = this.borderTilesFacing(threats);
+      if (frontTiles.length > 0) {
+        tile = this.findGarrisonTile(
+          frontTiles,
+          2,
+          Math.max(
+            5,
+            Math.floor(defenseRadius * GARRISON_FRONT_MAX_DIST_RATIO),
+          ),
+        );
+      }
+    }
+    // No threatened frontier (or no spot fits) → hold troops by a city so
+    // attacks there draw from visible stock.
+    if (tile === null) {
+      tile = this.findCityGarrisonTile();
+    }
+    if (tile === null) return false;
+
+    this.game.addExecution(
+      new ConstructionExecution(player, UnitType.Garrison, tile),
+    );
+    this.lastGarrisonBuildTick = now;
+    return true;
+  }
+
+  /**
+   * Finds an own tile at a distance in [minDist, maxDist] from the nearest
+   * front tile, sampled around the front. Tiles near existing garrisons are
+   * skipped — two garrisons guarding the same stretch don't stack.
+   */
+  private findGarrisonTile(
+    frontTiles: TileRef[],
+    minDist: number,
+    maxDist: number,
+  ): TileRef | null {
+    if (frontTiles.length === 0) return null;
+    const game = this.game;
+    const player = this.player;
+
+    const spreadRangeSquared =
+      (game.config().garrisonDefenseRadius() * 0.8) ** 2;
+    const existingGarrisonTiles = player
+      .units(UnitType.Garrison)
+      .map((u) => u.tile());
+    const nearExistingGarrison = (t: TileRef) =>
+      existingGarrisonTiles.some(
+        (g) => game.euclideanDistSquared(t, g) < spreadRangeSquared,
+      );
+
+    const anchors = frontTiles.filter((ft) => !nearExistingGarrison(ft));
+    if (anchors.length === 0) return null;
+
+    const minSquared = minDist ** 2;
+    const maxSquared = maxDist ** 2;
+    const searchRadius = Math.ceil(maxDist);
+    for (let attempt = 0; attempt < GARRISON_SAMPLE_ATTEMPTS; attempt++) {
+      const anchor = this.random.randElement(anchors);
+      const ax = game.x(anchor);
+      const ay = game.y(anchor);
+      const x = this.random.nextInt(ax - searchRadius, ax + searchRadius + 1);
+      const y = this.random.nextInt(ay - searchRadius, ay + searchRadius + 1);
+      if (!game.isValidCoord(x, y)) continue;
+      const t = game.ref(x, y);
+      if (game.owner(t) !== player) continue;
+      if (nearExistingGarrison(t)) continue;
+      let nearestSquared = Infinity;
+      for (const ft of frontTiles) {
+        nearestSquared = Math.min(
+          nearestSquared,
+          game.euclideanDistSquared(t, ft),
+        );
+      }
+      if (nearestSquared < minSquared || nearestSquared > maxSquared) continue;
+      if (!player.canBuild(UnitType.Garrison, t)) continue;
+      return t;
+    }
+    return null;
+  }
+
+  /** Finds an own tile near one of the player's cities for a city garrison. */
+  private findCityGarrisonTile(): TileRef | null {
+    if (CITY_GARRISON_MAX_DIST < CITY_GARRISON_MIN_DIST) return null;
+    const game = this.game;
+    const player = this.player;
+    const cities = player
+      .units(UnitType.City)
+      .filter((c) => c.isActive() && !c.isUnderConstruction())
+      .map((c) => c.tile());
+    if (cities.length === 0) return null;
+
+    const spreadRangeSquared = 4 ** 2;
+    const existingGarrisonTiles = player
+      .units(UnitType.Garrison)
+      .map((u) => u.tile());
+    const nearExistingGarrison = (t: TileRef) =>
+      existingGarrisonTiles.some(
+        (g) => game.euclideanDistSquared(t, g) < spreadRangeSquared,
+      );
+
+    const minSquared = CITY_GARRISON_MIN_DIST ** 2;
+    const maxSquared = CITY_GARRISON_MAX_DIST ** 2;
+    for (let attempt = 0; attempt < GARRISON_SAMPLE_ATTEMPTS; attempt++) {
+      const city = cities[this.random.nextInt(0, cities.length)];
+      const x = this.random.nextInt(
+        game.x(city) - CITY_GARRISON_MAX_DIST,
+        game.x(city) + CITY_GARRISON_MAX_DIST + 1,
+      );
+      const y = this.random.nextInt(
+        game.y(city) - CITY_GARRISON_MAX_DIST,
+        game.y(city) + CITY_GARRISON_MAX_DIST + 1,
+      );
+      if (!game.isValidCoord(x, y)) continue;
+      const t = game.ref(x, y);
+      if (game.owner(t) !== player) continue;
+      if (nearExistingGarrison(t)) continue;
+      const nearestSquared = Math.min(
+        ...cities.map((c) => game.euclideanDistSquared(t, c)),
+      );
+      if (nearestSquared < minSquared || nearestSquared > maxSquared) continue;
+      if (!player.canBuild(UnitType.Garrison, t)) continue;
+      return t;
+    }
+    return null;
+  }
+
+  /**
+   * Moves pool troops into under-filled garrisons, keeping at least
+   * GARRISON_MIN_POOL_SHARE of the troops as a mobile pool. Direct transfer:
+   * the troops are already at home; only the player-visible layout changes.
+   */
+  private maybeStationTroops(): void {
+    const player = this.player;
+    const garrisons = player
+      .units(UnitType.Garrison)
+      .filter(
+        (g) =>
+          g.isActive() &&
+          !g.isUnderConstruction() &&
+          !g.isMarkedForDeletion() &&
+          g.troops() <
+            this.game.config().garrisonMaxTroopsPerLevel() * g.level(),
+      );
+    if (garrisons.length === 0) return;
+
+    const storable = player.troops() * (1 - GARRISON_MIN_POOL_SHARE);
+    if (storable <= 0) return;
+    const capLevel = this.game.config().garrisonMaxTroopsPerLevel();
+    // One deposit per garrison per pass; repeated passes fill them gradually.
+    let budget = storable;
+    for (const g of garrisons) {
+      if (budget <= 0) break;
+      const target = capLevel * g.level() * GARRISON_TARGET_FILL_RATIO;
+      const deposit = Math.min(budget, target - g.troops());
+      if (deposit <= 0) continue;
+      g.setTroops(g.troops() + deposit);
+      player.removeTroops(deposit);
+      budget -= deposit;
+    }
   }
 
   private defensePostNeeded(): boolean {
@@ -1134,5 +1371,6 @@ export const NationStructureBehaviorSnapshot = snapshotType({
     builtCrowdedMapFirstStructure: z.boolean(),
     hasHighStartingGold: z.boolean().nullable(),
     postSaveUpStartTick: zInt().nullable(),
+    lastGarrisonBuildTick: zInt().nullable().optional(),
   }),
 });

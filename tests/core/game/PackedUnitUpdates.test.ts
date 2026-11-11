@@ -321,7 +321,11 @@ describe("PackedUnitUpdates", () => {
   // packed unit-update table predated them — every tick a Drone or
   // RobotFactory existed, the worker threw "Unknown UnitType" while packing
   // and froze the sim (the reported "robot factory placement crashes" bug).
-  for (const type of [UnitType.Drone, UnitType.RobotFactory]) {
+  for (const type of [
+    UnitType.Drone,
+    UnitType.RobotFactory,
+    UnitType.Garrison,
+  ]) {
     it(`packs and unpacks a ${type} update`, () => {
       const original: UnitUpdate = {
         type: GameUpdateType.Unit,

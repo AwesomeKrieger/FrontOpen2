@@ -1751,6 +1751,7 @@ export class PlayerImpl implements Player {
       case UnitType.City:
       case UnitType.Factory:
       case UnitType.RobotFactory:
+      case UnitType.Garrison:
         return this.landBasedStructureSpawn(targetTile, validTiles);
       default:
         assertNever(unitType);
@@ -1910,6 +1911,10 @@ export class PlayerImpl implements Player {
     for (const t of nearbyTiles) {
       let blocked = false;
       for (const { unit } of nearbyUnits) {
+        // Garrisons don't enforce structure spacing: every player starts
+        // with one on the spawn tile, which would otherwise wall off the
+        // first city/factory.
+        if (unit.type() === UnitType.Garrison) continue;
         if (this.mg.euclideanDistSquared(unit.tile(), t) < minDistSquared) {
           blocked = true;
           break;

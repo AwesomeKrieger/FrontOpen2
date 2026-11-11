@@ -218,6 +218,7 @@ export enum UnitType {
   Plane = "Plane",
   Drone = "Drone",
   RobotFactory = "Robot Factory",
+  Garrison = "Garrison",
 }
 
 export enum TrainType {
@@ -269,6 +270,7 @@ export const Structures = unitTypeGroup([
   UnitType.Port,
   UnitType.Factory,
   UnitType.RobotFactory,
+  UnitType.Garrison,
 ] as const);
 
 // Tank lives in both BuildableAttacks (attack radial menu) and MobileUnits

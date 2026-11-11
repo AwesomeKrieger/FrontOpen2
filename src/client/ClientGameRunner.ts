@@ -951,6 +951,15 @@ export class ClientGameRunner {
   private myPlayer: PlayerView | null = null;
   private isActive = false;
 
+  /** Redeploy UI for own garrisons; opened by clicking a banner on the map. */
+  private get garrisonPanel(): {
+    openForGarrison: (id: number) => void;
+  } | null {
+    const panel = document.querySelector("garrison-panel") as unknown as {
+      openForGarrison: (id: number) => void;
+    } | null;
+    return panel;
+  }
   private turnsSeen = 0;
   // True from a (re)join request until the server's start message answers it.
   // Live turns that land in that window arrive ahead of turnsSeen and are
@@ -1332,6 +1341,21 @@ export class ClientGameRunner {
   }
 
   private findAndUpgradeNearestBuilding(clickedTile: TileRef) {
+    // Clicking one of your own garrisons opens the redeploy panel instead of
+    // the upgrade flow — the garrison's upgrade lives in the build bar.
+    const garrison = this.gameView
+      .nearbyUnits(clickedTile, 1, UnitType.Garrison)
+      .map(({ unit }) => unit)
+      .find(
+        (unit) =>
+          unit.owner() === this.myPlayer! &&
+          unit.isActive() &&
+          !unit.isUnderConstruction(),
+      );
+    if (garrison && this.garrisonPanel) {
+      this.garrisonPanel.openForGarrison(garrison.id());
+      return;
+    }
     this.myPlayer!.actions(clickedTile, Structures.types)
       .then((actions) => {
         const upgradeUnits: {

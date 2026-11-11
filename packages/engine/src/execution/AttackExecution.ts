@@ -23,7 +23,7 @@ import {
 import { assertNever } from "@openfront/engine-lib/Util";
 import { z } from "zod";
 import { AttackLogicInput } from "../configuration/EngineConfig";
-import { Attack, Execution, Game, Player } from "../game/Game";
+import { Attack, Execution, Game, Player, Unit } from "../game/Game";
 import { execSnapshotType } from "../snapshot/ExecutionSnapshot";
 import type {
   ExecRecord,
@@ -50,6 +50,10 @@ export class AttackExecution implements Execution {
   // Cached smallIDs for integer owner comparisons in hot loops.
   private ownerSmallID: number;
   private targetSmallID: number;
+  // Garrison supply: the own garrison the attack drew troops from (null when
+  // the attack ran on pool troops alone). Survivors march back here.
+  private supplyGarrison: Unit | null = null;
+  private supplyDrawn: number = 0;
   // Reusable neighbor buffers to avoid closures/allocation in hot loops.
   private nbuf: TileRef[] = [0, 0, 0, 0];
   private nbuf2: TileRef[] = [0, 0, 0, 0];
@@ -147,6 +151,14 @@ export class AttackExecution implements Execution {
       this.addNeighbors(this.sourceTile);
     } else {
       this.refreshToConquer();
+    }
+
+    // Garrison supply: stationed troops near the attack front draw up the
+    // stack's cost out of the garrison instead of the home pool. The pool
+    // gets its share refunded — the attack's total strength is unchanged,
+    // but campaigns sustain where the troops actually live (near the front).
+    if (this.removeTroops && this.startTroops > 0) {
+      this.applyGarrisonSupply();
     }
 
     // Record stats
@@ -258,7 +270,29 @@ export class AttackExecution implements Execution {
     }
 
     const survivors = this.attack.troops() - deaths;
-    this._owner.addTroops(survivors);
+    // Survivors march home into the garrison that supplied them when it still
+    // exists and has capacity; the overflow (and everything without a
+    // supplying garrison) dissolves back into the global pool.
+    const garrison = this.supplyGarrison;
+    if (
+      garrison === null ||
+      garrison.owner() !== this._owner ||
+      garrison.isMarkedForDeletion() ||
+      survivors <= 0
+    ) {
+      this._owner.addTroops(survivors);
+    } else {
+      const cap =
+        this.mg.config().garrisonMaxTroopsPerLevel() * garrison.level();
+      const share = Math.max(
+        0,
+        Math.min(survivors, this.supplyDrawn, cap - garrison.troops()),
+      );
+      if (share > 0) {
+        garrison.setTroops(garrison.troops() + share);
+      }
+      this._owner.addTroops(survivors - share);
+    }
     this.attack.delete();
     this.active = false;
 
@@ -267,6 +301,69 @@ export class AttackExecution implements Execution {
       // Record stats
       this.mg.stats().attackCancel(this._owner, this.target, survivors);
     }
+  }
+
+  /**
+   * Garrison supply: the nearest stocked own garrison within supply radius of
+   * the attack front refunds the pool by the share of the attack it covers,
+   * and that share is drawn from the garrison's stationed stock instead. The
+   * attack keeps its full strength — but campaigns now sustain where the
+   * troops actually live, so far-flung attacks and empty garrisons must rely
+   * on the (slower-regenerating) global pool.
+   */
+  private applyGarrisonSupply() {
+    const front = this.frontCentroid();
+    if (front === null) {
+      return;
+    }
+    const map = this.map;
+    const radius = this.mg.config().garrisonSupplyRadius();
+    const startTroops = this.startTroops ?? 0;
+    let best: Unit | null = null;
+    let bestDist = radius * radius;
+    for (const garrison of this._owner.units(UnitType.Garrison)) {
+      if (garrison.isMarkedForDeletion() || garrison.troops() <= 0) {
+        continue;
+      }
+      const dx = map.x(garrison.tile()) + 0.5 - front.x;
+      const dy = map.y(garrison.tile()) + 0.5 - front.y;
+      const dist = dx * dx + dy * dy;
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = garrison;
+      }
+    }
+    if (best === null) {
+      return;
+    }
+    const drawn = Math.min(best.troops(), startTroops);
+    if (drawn <= 0) {
+      return;
+    }
+    // The pool already paid; refund it and move the bill onto the garrison.
+    this._owner.addTroops(drawn);
+    best.setTroops(best.troops() - drawn);
+    this.supplyGarrison = best;
+    this.supplyDrawn = drawn;
+  }
+
+  /** Mean of the tiles the attack currently expects to conquer — the front. */
+  private frontCentroid(): { x: number; y: number } | null {
+    if (this.attack === null) {
+      return null;
+    }
+    const front = this.toConquer.getState().tiles;
+    if (front.length === 0) {
+      return null;
+    }
+    const w = this.map.width();
+    let sx = 0;
+    let sy = 0;
+    for (let i = 0; i < front.length; i++) {
+      sx += front[i] % w;
+      sy += (front[i] / w) | 0;
+    }
+    return { x: sx / front.length + 0.5, y: sy / front.length + 0.5 };
   }
 
   tick(ticks: number) {
@@ -351,10 +448,31 @@ export class AttackExecution implements Execution {
         continue;
       }
       this.addNeighbors(tileToConquer);
+      // Defender garrisons near this tile defend it while they have stock.
+      let garrisonStock = 0;
+      let defGarrisons: Unit[] | null = null;
+      if (targetPlayer !== null) {
+        defGarrisons = this.mg
+          .nearbyUnits(
+            tileToConquer,
+            this.mg.config().garrisonDefenseRadius(),
+            UnitType.Garrison,
+            ({ unit }) => unit.owner().id() === targetPlayer.id(),
+          )
+          .map((n) => n.unit);
+        for (const garrison of defGarrisons) {
+          garrisonStock += garrison.troops();
+        }
+      }
       const outcomes = this.mg
         .config()
         .attackLogic(
-          this.attackLogicInput(troopCount, tileToConquer, borderSize),
+          this.attackLogicInput(
+            troopCount,
+            tileToConquer,
+            borderSize,
+            garrisonStock,
+          ),
         );
       let { attackerTroopLoss, defenderTroopLoss, tickFraction } = outcomes;
       if (robotsOnCall > 0) {
@@ -370,7 +488,23 @@ export class AttackExecution implements Execution {
       troopCount -= attackerTroopLoss;
       this.attack.setTroops(troopCount);
       if (targetPlayer) {
-        targetPlayer.removeTroops(defenderTroopLoss);
+        // Stationed troops at the border take the losses first: the garrison
+        // drains before the defender's global pool does. Once its stock is
+        // spent the defense bonus collapses (garrisonStock goes 0).
+        let payLocal = 0;
+        if (defGarrisons !== null && defenderTroopLoss > 0) {
+          payLocal = Math.min(defenderTroopLoss, garrisonStock);
+          let remaining = defenderTroopLoss;
+          for (const garrison of defGarrisons) {
+            const take = Math.min(remaining, garrison.troops());
+            if (take > 0) {
+              garrison.setTroops(garrison.troops() - take);
+              remaining -= take;
+            }
+            if (remaining <= 0) break;
+          }
+        }
+        targetPlayer.removeTroops(defenderTroopLoss - payLocal);
       }
       this._owner.conquer(tileToConquer);
       this.handleDeadDefender();
@@ -381,6 +515,7 @@ export class AttackExecution implements Execution {
     attackTroops: number,
     tile: TileRef,
     borderSize: number,
+    defenderGarrisonStock: number,
   ): AttackLogicInput {
     const defender = this.target.isPlayer() ? this.target : null;
     // Same test as scanning nearbyUnits() for a post owned by the defender
@@ -414,6 +549,7 @@ export class AttackExecution implements Execution {
                 defender.isDisconnected() && this._owner.isOnSameTeam(defender),
             },
       defenderHasDefensePost,
+      defenderGarrisonStock,
       falloutRatio: this.mg.hasFallout(tile)
         ? this.mg.numTilesWithFallout() / this.mg.numLandTiles()
         : null,
@@ -537,6 +673,8 @@ export class AttackExecution implements Execution {
       targetID: this._targetID,
       sourceTile: this.sourceTile,
       removeTroops: this.removeTroops,
+      supplyGarrison: w.unitOrNull(this.supplyGarrison),
+      supplyDrawn: this.supplyDrawn,
     });
   }
 
@@ -563,6 +701,11 @@ export class AttackExecution implements Execution {
     this._targetID = s.targetID;
     this.sourceTile = s.sourceTile;
     this.removeTroops = s.removeTroops;
+    this.supplyGarrison =
+      s.supplyGarrison === undefined || s.supplyGarrison === null
+        ? null
+        : r.unit(s.supplyGarrison);
+    this.supplyDrawn = s.supplyDrawn ?? 0;
   }
 }
 
@@ -587,6 +730,9 @@ const AttackExecutionStateSchema = z.object({
   targetID: z.string().nullable(),
   sourceTile: zTile().nullable(),
   removeTroops: z.boolean(),
+  // Garrison supply state (optional keeps pre-garrison snapshots loadable).
+  supplyGarrison: zRef().nullable().optional(),
+  supplyDrawn: zNum().optional(),
 });
 type AttackExecutionState = z.infer<typeof AttackExecutionStateSchema>;
 

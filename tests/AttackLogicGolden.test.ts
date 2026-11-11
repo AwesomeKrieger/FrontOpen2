@@ -42,6 +42,7 @@ function run(o: Partial<AttackLogicInput> & { attackTroops: number }) {
     attacker: { type: PlayerType.Human, numTiles: 20_000 },
     defender: null,
     defenderHasDefensePost: false,
+    defenderGarrisonStock: 0,
     falloutRatio: null,
     borderSize: 100,
     ...o,
@@ -90,6 +91,8 @@ describe("attackLogic golden values", () => {
     const cases: Record<string, ReturnType<typeof run>> = {
       baseline: pvp(),
       "defender has defense post": pvp({ defenderHasDefensePost: true }),
+      "defender garrison stocked": pvp({ defenderGarrisonStock: 10_000 }),
+      "defender garrison empty": pvp({ defenderGarrisonStock: 0 }),
       "no fallout": pvp({ falloutRatio: null }),
       "fallout 10%": pvp({ falloutRatio: 0.1 }),
       "fallout 100%": pvp({ falloutRatio: 1 }),

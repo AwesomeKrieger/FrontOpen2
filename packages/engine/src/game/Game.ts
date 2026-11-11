@@ -125,6 +125,12 @@ export interface UnitParamsMap {
   };
 
   [UnitType.RobotFactory]: Record<string, never>;
+
+  /** Garrison structure: placed via construction; stationed troops go into
+   *  the unit's own troops field and are topped up in game, not at build. */
+  [UnitType.Garrison]: {
+    troops?: number;
+  };
 }
 
 // Type helper to get params type for a specific unit type

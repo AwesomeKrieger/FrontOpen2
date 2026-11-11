@@ -271,6 +271,15 @@ export class Config {
           upgradable: true,
         };
         break;
+      case UnitType.Garrison:
+        // Cheap and quick to raise: the garrison economy (stationing and
+        // redeploying troops) is core gameplay, not a late-game unlock.
+        info = {
+          constructionDuration: this.instantBuild() ? 0 : 5 * 10,
+          maxHealth: 3000,
+          upgradable: true,
+        };
+        break;
       case UnitType.TransportShip:
       case UnitType.SAMMissile:
       case UnitType.AtomBomb:

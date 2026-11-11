@@ -1,6 +1,7 @@
 import { GameMap, TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   Cell,
+  PlayerID,
   PlayerType,
   Structures,
   UnitType,
@@ -10,6 +11,7 @@ import { zInt, zPlayerRef } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { getMode, simpleHash } from "@openfront/engine-lib/Util";
 import { z } from "zod";
 import { EngineConfig } from "../configuration/EngineConfig";
+import { AttackExecution } from "../execution/AttackExecution";
 import { Execution, Game, Player } from "../game/Game";
 import {
   bumpTraversalGeneration,
@@ -27,6 +29,10 @@ const TICKS_PER_CLUSTER_CALC = 20;
 
 const CLUSTER_SURROUNDED = 1;
 
+/** Ticks between garrison raid passes. Raids are per-player so the player
+ *  offset spreads them across ticks; each pass drains stocked garrisons. */
+const TICKS_PER_GARRISON_RAID = 50;
+
 export class PlayerExecution implements Execution {
   private ticksPerClusterCalc = TICKS_PER_CLUSTER_CALC;
 
@@ -41,6 +47,7 @@ export class PlayerExecution implements Execution {
   private nbuf8: TileRef[] = [0, 0, 0, 0, 0, 0, 0, 0];
   private clusterTerritoryIds: Int32Array | null = null;
   private nextTerritoryId = 1;
+  private garrisonRaidOffset = 0;
 
   constructor(private player: Player) {}
 
@@ -54,6 +61,8 @@ export class PlayerExecution implements Execution {
     this.config = mg.config();
     this.lastCalc =
       ticks + (simpleHash(this.player.id()) % this.ticksPerClusterCalc);
+    this.garrisonRaidOffset =
+      (simpleHash(this.player.id()) + 7) % TICKS_PER_GARRISON_RAID;
   }
 
   tick(ticks: number) {
@@ -73,6 +82,12 @@ export class PlayerExecution implements Execution {
       }
 
       const captor = this.mg!.player(owner.id());
+      // The units() iteration walks the pre-capture array snapshot; a unit
+      // already captured this tick (e.g. via conquerPlayer or an earlier
+      // pass) is still listed here. Skip it instead of re-capturing.
+      if (u.owner() === captor) {
+        continue;
+      }
       if (u.type() === UnitType.DefensePost) {
         u.delete(true, captor);
       } else {
@@ -99,6 +114,7 @@ export class PlayerExecution implements Execution {
 
     const troopInc = this.config.troopIncreaseRate(this.player);
     this.player.addTroops(troopInc);
+    this.maybeGarrisonRaids(ticks);
     let goldFromWorkers = this.config.goldAdditionRate(this.player);
     if (this.player.hasTech(TechId.Industry)) {
       // Industry: +15% worker income, in whole gold pieces (deterministic).
@@ -144,6 +160,98 @@ export class PlayerExecution implements Execution {
         }
       }
     }
+  }
+
+  /**
+   * Garrison offense: barracks are not just a wall — the troops they hold
+   * take the field. On each raid pass a stocked garrison launches its
+   * stationed troops as an attack into the nearest non-friendly territory
+   * (expansion or enemy land) within its radius. The stock pays for the
+   * whole push; surviving raiders retreat into a nearby own garrison
+   * afterwards, which may be the one they left. An empty garrison goes
+   * quiet until troops are stationed again.
+   */
+  private maybeGarrisonRaids(ticks: number): void {
+    if (ticks % TICKS_PER_GARRISON_RAID !== this.garrisonRaidOffset) {
+      return;
+    }
+    const garrisons = this.player.units(UnitType.Garrison);
+    for (const garrison of garrisons) {
+      if (
+        !garrison.isActive() ||
+        garrison.isUnderConstruction() ||
+        garrison.isMarkedForDeletion()
+      ) {
+        continue;
+      }
+      const stock = garrison.troops();
+      if (stock <= 0) {
+        continue;
+      }
+      const target = this.garrisonRaidTarget(garrison.tile());
+      if (target === null) {
+        continue;
+      }
+      garrison.setTroops(0);
+      this.mg.addExecution(
+        new AttackExecution(stock, this.player, target.targetID),
+      );
+    }
+  }
+
+  /**
+   * Finds the nearest non-friendly tile adjacent to this player's territory
+   * within the garrison's raid radius (BFS through own tiles starting at the
+   * garrison). Returns the raid target — `targetID` is a player id, or null
+   * for terra nullius expansion — or null when the garrison has nothing in
+   * reach.
+   */
+  private garrisonRaidTarget(
+    garrisonTile: TileRef,
+  ): { targetID: PlayerID | null } | null {
+    const mg = this.mg!;
+    const radius = this.mg.config().garrisonSupplyRadius();
+    const radiusSquared = radius * radius;
+    const gx = mg.x(garrisonTile);
+    const gy = mg.y(garrisonTile);
+    const inside = (t: TileRef) => {
+      const dx = mg.x(t) - gx;
+      const dy = mg.y(t) - gy;
+      return dx * dx + dy * dy < radiusSquared;
+    };
+
+    const scratch = tileTraversalScratch(mg);
+    const gen = bumpTraversalGeneration(scratch);
+    const queue: TileRef[] = [garrisonTile];
+    scratch.visited[garrisonTile] = gen;
+    let head = 0;
+    const nbuf = this.nbuf8;
+    while (head < queue.length) {
+      const t = queue[head++];
+      const numNeighbors = mg.neighbors8(t, nbuf);
+      for (let i = 0; i < numNeighbors; i++) {
+        const nt = nbuf[i];
+        if (scratch.visited[nt] === gen) continue;
+        scratch.visited[nt] = gen;
+        const owner = mg.owner(nt);
+        if (owner !== this.player) {
+          // Terra nullius or land annexed by someone else.
+          if (!owner.isPlayer()) {
+            return { targetID: null };
+          }
+          const other = owner as Player;
+          if (!this.player.isFriendly(other)) {
+            return { targetID: other.id() };
+          }
+          // Friendly neighbors (e.g. allies, teammates) are not raid targets
+          // and also not routable through: the garrison cannot attack there.
+          continue;
+        }
+        if (!inside(nt)) continue;
+        queue.push(nt);
+      }
+    }
+    return null;
   }
 
   private removeClusters() {
@@ -1239,6 +1347,7 @@ export class PlayerExecution implements Execution {
       initialized: this.mg !== undefined,
       lastCalc: this.lastCalc,
       player: w.player(this.player),
+      garrisonRaidOffset: this.garrisonRaidOffset,
     });
   }
 
@@ -1251,6 +1360,8 @@ export class PlayerExecution implements Execution {
       this.config = r.game.config();
     }
     this.lastCalc = s.lastCalc;
+    // Optional for old snapshots; defaults to the constructor's hash offset.
+    this.garrisonRaidOffset = s.garrisonRaidOffset ?? 0;
     // Scratch neighbor buffers: always written before they are read.
     this.nbuf = [0, 0, 0, 0];
     this.nbuf8 = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -1265,6 +1376,7 @@ const PlayerExecStateSchema = z.object({
   initialized: z.boolean(),
   lastCalc: zInt(),
   player: zPlayerRef(),
+  garrisonRaidOffset: zInt().optional(),
 });
 type PlayerExecState = z.infer<typeof PlayerExecStateSchema>;
 

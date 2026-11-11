@@ -197,6 +197,7 @@
       "defense_post": "Increases defenses of nearby borders",
       "drone": "Heavy strike aircraft, bombs a target area, unlocked late",
       "factory": "Creates railroads and spawns trains",
+      "garrison": "Barracks for stationed troops — defends nearby borders and supplies local attacks",
       "hydrogen_bomb": "Large explosion",
       "mirv": "Huge explosion, only targets selected player",
       "missile_silo": "Used to launch nukes",
@@ -1056,6 +1057,26 @@
   },
   "game_timer": {
     "one_minute_remaining": "One minute remaining!"
+  },
+  "garrison": {
+    "from": "From",
+    "garrison_at": "Garrison ({x},{y})",
+    "hint": "Garrisons defend their area and raid nearby territory with their stationed troops. Station reserve troops to fill them, upgrade for more capacity, and redeploy takes travel time: rail needs one rail network, airlift a live factory.",
+    "mode": "Route",
+    "mode_air": "Airlift",
+    "mode_land": "March",
+    "mode_rail": "Rail",
+    "need_two": "Build a second garrison to redeploy troops between them.",
+    "none_owned": "You have no garrison. Build one from the build bar.",
+    "panel_title": "Garrison",
+    "pool": "Reserve",
+    "send": "Redeploy",
+    "share": "Send",
+    "stock": "Muster troops",
+    "stock_share": "Station",
+    "stock_target": "Garrison",
+    "to": "To",
+    "troops": "troops"
   },
   "graphics_setting": {
     "advanced_desc": "Fine-tune individual graphics options",
@@ -2731,6 +2752,7 @@
     "defense_post": "Defense Post",
     "drone": "Drone",
     "factory": "Factory",
+    "garrison": "Garrison",
     "hydrogen_bomb": "Hydrogen Bomb",
     "mirv": "MIRV",
     "missile_silo": "Missile Silo",

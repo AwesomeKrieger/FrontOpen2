@@ -180,6 +180,10 @@ export class ConstructionExecution implements Execution {
       case UnitType.Factory:
         this.mg.addExecution(new FactoryExecution(this.structure!));
         break;
+      case UnitType.Garrison:
+        // The garrison needs no driver execution: stationed troops live on
+        // the unit itself; supply/defense/retreat read it in AttackExecution.
+        break;
       default:
         console.warn(
           `unit type ${this.constructionType} cannot be constructed`,
@@ -197,6 +201,7 @@ export class ConstructionExecution implements Execution {
       case UnitType.City:
       case UnitType.Factory:
       case UnitType.RobotFactory:
+      case UnitType.Garrison:
         return true;
       default:
         return false;

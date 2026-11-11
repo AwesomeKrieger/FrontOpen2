@@ -44,6 +44,7 @@ const HUD_TAGS = [
   "in-game-promo",
   "tutorial-panel",
   "onboarding-overlay",
+  "garrison-panel",
 ] as const;
 
 describe("createRenderer", () => {

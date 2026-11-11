@@ -20,6 +20,8 @@ import { DonateTroopsExecution } from "./DonateTroopExecution";
 import { EmbargoAllExecution } from "./EmbargoAllExecution";
 import { EmbargoExecution } from "./EmbargoExecution";
 import { EmojiExecution } from "./EmojiExecution";
+import { GarrisonRedeployExecution } from "./GarrisonRedeployExecution";
+import { GarrisonStockExecution } from "./GarrisonStockExecution";
 import { MarkDisconnectedExecution } from "./MarkDisconnectedExecution";
 import { MoveWarshipExecution } from "./MoveWarshipExecution";
 import { NationExecution } from "./NationExecution";
@@ -122,6 +124,16 @@ export class Executor {
           intent.rocketDirectionUp,
           intent.amount,
         );
+      case "garrison_redeploy":
+        return new GarrisonRedeployExecution(
+          player,
+          intent.sourceUnitID,
+          intent.destUnitID,
+          intent.troops,
+          intent.mode,
+        );
+      case "garrison_stock":
+        return new GarrisonStockExecution(player, intent.unitID, intent.troops);
       case "research_tech":
         return new ResearchExecution(player, intent.tech);
       case "allianceExtension": {

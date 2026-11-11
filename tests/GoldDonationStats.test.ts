@@ -143,8 +143,16 @@ describe("GoldDonationStats through DonateGoldExecution", () => {
     );
     donor.createAllianceRequest(recipient)?.accept();
     game.executeNextTick();
+    // The queued spawn executions (including the garrison gold refund) land
+    // on the following tick — settle them before taking balances.
+    for (let i = 0; i < 10 && donor.numTilesOwned() === 0; i++) {
+      game.executeNextTick();
+    }
 
     donor.addGold(500_000n);
+    // The start garrison's refund sits exactly on the broke threshold; drain
+    // it so the recipient is broke when the donation lands.
+    recipient.removeGold(recipient.gold());
     // A spawned player starts on 0 gold and accrues 100 a tick, so the
     // recipient is still far under the threshold when the donation lands.
     expect(recipient.gold()).toBeLessThan(DONATION_BROKE_GOLD_THRESHOLD);

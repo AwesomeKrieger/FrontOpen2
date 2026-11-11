@@ -1049,6 +1049,12 @@ export class NationAttackBehavior extends AiAttackBehavior {
     if (difficulty === Difficulty.Medium && this.random.chance(4)) {
       return false;
     }
+    // Garrison-aware aggression: skip targets whose border garrisons could
+    // bleed out the assault; seek weakly defended border sections instead.
+    const stock = this.defendedBorderStock(other);
+    if (stock > 0 && this.player.troops() <= stock * 2) {
+      return false;
+    }
     return true;
   }
 
@@ -1479,6 +1485,7 @@ export class NationAttackBehavior extends AiAttackBehavior {
           isDisconnectedTeammate: false,
         },
         defenderHasDefensePost: false,
+        defenderGarrisonStock: 0,
         falloutRatio: null,
         borderSize: 1,
       }).attackerTroopLoss;

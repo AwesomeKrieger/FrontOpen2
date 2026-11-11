@@ -121,8 +121,11 @@ describe("Tutorial scenario", () => {
         const bordered = kingdom(g)?.sharesBorderWith(human(g)) === true;
         for (const p of g.players()) {
           if (p.type() === PlayerType.Human) continue;
-          for (const u of p.units()) unitTypes.add(u.type());
-          if (!bordered) unitsBeforeBorder += p.units().length;
+          // The garrison every player is given at spawn is not built, it
+          // just sits there from tick 0.
+          const built = p.units().filter((u) => u.type() !== UnitType.Garrison);
+          for (const u of built) unitTypes.add(u.type());
+          if (!bordered) unitsBeforeBorder += built.length;
         }
       },
     );

@@ -31,6 +31,7 @@ const tankIcon = assetUrl("images/TankIconWhite.svg");
 const planeIcon = assetUrl("images/PlaneIconWhite.svg");
 const droneIcon = assetUrl("images/DroneIconWhite.svg");
 const robotFactoryIcon = assetUrl("images/RobotFactoryIconWhite.svg");
+const garrisonIcon = assetUrl("images/GarrisonIconWhite.svg");
 const cityIcon = assetUrl("images/CityIconWhite.svg");
 const factoryIcon = assetUrl("images/FactoryIconWhite.svg");
 const goldCoinIcon = assetUrl("images/GoldCoinIcon.svg");
@@ -148,6 +149,13 @@ const buildTable: BuildItemDisplay[][] = [
       icon: robotFactoryIcon,
       description: "build_menu.desc.robot_factory",
       key: "unit_type.robot_factory",
+      countable: true,
+    },
+    {
+      unitType: UnitType.Garrison,
+      icon: garrisonIcon,
+      description: "build_menu.desc.garrison",
+      key: "unit_type.garrison",
       countable: true,
     },
   ],

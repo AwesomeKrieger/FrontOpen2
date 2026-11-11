@@ -2,8 +2,8 @@
  * StructurePass — GPU-rendered structures with icon sprites.
  *
  * Renders a filled circle in player color with a white icon overlay,
- * sampled from a pre-built 7-column sprite atlas (base built upstream, col 6
- * appended by add-icon-atlas-col.mjs).
+ * sampled from a pre-built 8-column sprite atlas (base built upstream, col 6
+ * appended by add-icon-atlas-col.mjs, col 7 by add-icon-atlas-garrison-col.mjs).
  *
  * Two LODs based on zoom:
  *   - zoom > 0.5: full icon with circle background
@@ -20,6 +20,7 @@ import {
   UT_CITY,
   UT_DEFENSE_POST,
   UT_FACTORY,
+  UT_GARRISON,
   UT_MISSILE_SILO,
   UT_PORT,
   UT_ROBOT_FACTORY,
@@ -57,6 +58,8 @@ const STRUCTURE_ORDER = [
   UT_MISSILE_SILO,
   // Appended for the Robotics feature: keep the append-only atlas order.
   UT_ROBOT_FACTORY,
+  // Appended for the Garrison feature: keep the append-only atlas order.
+  UT_GARRISON,
 ] as const;
 
 const ATLAS_COLS = STRUCTURE_ORDER.length;
