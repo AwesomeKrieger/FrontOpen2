@@ -260,6 +260,10 @@ export class MapRenderer {
   setGarrisonLabels(labels: AttackTroopLabel[]): void {
     this.renderer?.setGarrisonLabels(labels);
   }
+  /** Garrison-district overlay data (see DistrictOverlayController). */
+  setDistrictData(data: Uint8Array | null): void {
+    this.renderer?.setDistrictData(data);
+  }
   applyBonusEvents(events: BonusEvent[]): void {
     this.renderer?.applyBonusEvents(events);
   }

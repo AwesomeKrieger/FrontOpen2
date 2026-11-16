@@ -167,7 +167,11 @@ export class EngineConfig extends Config {
     return 2;
   }
 
-  /** Distance (tiles) within which a defender's garrison defends a tile. */
+  /**
+   * Distance (tiles) within which a defender's garrison defends a tile.
+   * Superseded by garrisonDistrictRadius: defense, raids and capture now work
+   * on the garrison's district. Kept for config compatibility.
+   */
   garrisonDefenseRadius(): number {
     return 30;
   }

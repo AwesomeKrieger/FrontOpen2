@@ -218,7 +218,7 @@ const GARRISON_MIN_BUILD_SPACING = 100;
 const GARRISONS_PER_CITY = 1;
 /** Random tiles tried when looking for a garrison spot */
 const GARRISON_SAMPLE_ATTEMPTS = 80;
-/** A garrison only defends what is within garrisonDefenseRadius, so the spot
+/** A garrison defends its district (garrisonDistrictRadius), so the spot
  *  sits inside that band around the hostile front. */
 const GARRISON_FRONT_MAX_DIST_RATIO = 0.6;
 /** A hostile-adjacent front only merits a garrison if at least one nearby
@@ -478,7 +478,9 @@ export class NationStructureBehavior {
 
     // Any adjacent non-friendly player with real strength (or open hostility)
     // is a plausible attacker — that frontier should be garrisoned first.
-    const defenseRadius = this.game.config().garrisonDefenseRadius();
+    // Spots are scored against the district radius: the garrison defends its
+    // Landkreis, so the front should fall inside it.
+    const defenseRadius = this.game.config().garrisonDistrictRadius();
     const threats = new Set<Player>();
     for (const neighbor of player.nearby()) {
       if (!neighbor.isPlayer() || player.isFriendly(neighbor)) continue;
@@ -533,7 +535,7 @@ export class NationStructureBehavior {
     const player = this.player;
 
     const spreadRangeSquared =
-      (game.config().garrisonDefenseRadius() * 0.8) ** 2;
+      (game.config().garrisonDistrictRadius() * 0.8) ** 2;
     const existingGarrisonTiles = player
       .units(UnitType.Garrison)
       .map((u) => u.tile());

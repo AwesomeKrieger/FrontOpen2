@@ -98,7 +98,9 @@
     "embargoTintB": 0,
     "friendlyTintR": 0,
     "friendlyTintG": 1,
-    "friendlyTintB": 0
+    "friendlyTintB": 0,
+    "districtEdgeAlpha": 0.7,
+    "districtFillAlpha": 0.08
   },
   "affiliation": {
     "selfR": 0,

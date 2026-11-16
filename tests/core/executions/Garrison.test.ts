@@ -149,10 +149,10 @@ describe("Garrison", () => {
     expect(player.numTilesOwned()).toBeGreaterThan(tilesBefore);
   });
 
-  test("conquering enemy territory captures their garrison with its stock", () => {
+  test("capturing the garrison tile alone does not flip the garrison", () => {
     game.addExecution(new PlayerExecution(otherPlayer));
-    territory(game, player, 45, 50);
-    territory(game, otherPlayer, 53, 50);
+    game.addExecution(new PlayerExecution(player));
+    territory(game, otherPlayer, 55, 50);
     const garrison = otherPlayer.buildUnit(
       UnitType.Garrison,
       game.ref(55, 50),
@@ -160,11 +160,45 @@ describe("Garrison", () => {
     );
     garrison.setTroops(3_000);
 
-    // Player conquers the tile the garrison stands on.
+    // Player conquers the tile the garrison stands on — not enough: half of
+    // the district is the capture bar, not the garrison's own tile.
     player.conquer(game.ref(55, 50));
-    executeTicks(game, 3);
+    executeTicks(game, 15);
+
+    expect(garrison.owner()).toBe(otherPlayer);
+    expect(garrison.troops()).toBe(3_000);
+  });
+
+  test("controlling half of the district captures the garrison with its stock", () => {
+    game.addExecution(new PlayerExecution(otherPlayer));
+    game.addExecution(new PlayerExecution(player));
+    territory(game, otherPlayer, 55, 50);
+    const garrison = otherPlayer.buildUnit(
+      UnitType.Garrison,
+      game.ref(55, 50),
+      {},
+    );
+    garrison.setTroops(3_000);
+    executeTicks(game, 2);
+
+    const districts = game.garrisonDistricts();
+    districts.sync();
+    const district = districts.districtOfGarrison(garrison);
+    expect(district).toBeGreaterThanOrEqual(0);
+    const tiles = [...districts.districtTiles(district)];
+    expect(tiles.length).toBeGreaterThan(0);
+
+    // Player conquers exactly half of the district's land tiles (>= 50%).
+    const half = Math.ceil(tiles.length / 2);
+    for (let i = 0; i < half; i++) {
+      player.conquer(tiles[i]);
+    }
+
+    // The owner's execution checks district majorities every 10 ticks.
+    executeTicks(game, 15);
 
     expect(garrison.owner()).toBe(player);
+    // The captor takes the garrison with its stationed stock.
     expect(garrison.troops()).toBe(3_000);
     expect(player.units(UnitType.Garrison)).toContain(garrison);
   });

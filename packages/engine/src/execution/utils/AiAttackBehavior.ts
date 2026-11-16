@@ -120,30 +120,30 @@ export abstract class AiAttackBehavior {
   }
 
   /**
-   * Troops the target openly keeps stationed in stocked garrisons near this
-   * player's border — bot attacks are based on the visible garrisons: a
-   * strongly defended frontier is skipped in favor of softer neighbors.
-   * Samples the border (every 4th tile) so the check stays cheap.
+   * Troops the target openly keeps stationed in stocked garrisons whose
+   * district covers this player's border — bot attacks are based on the
+   * visible garrisons: a strongly defended frontier is skipped in favor of
+   * softer neighbors. District lookup per sampled border tile, no radius
+   * scan. Samples the border (every 4th tile) so the check stays cheap.
    */
   protected defendedBorderStock(other: Player): number {
-    const radius = this.game.config().garrisonDefenseRadius();
+    const districts = this.game.garrisonDistricts();
+    districts.sync();
     let worstStock = 0;
     let sampled = 0;
     for (const border of this.player.borderTiles()) {
       if ((sampled++ & 3) !== 0) continue;
-      for (const { unit } of this.game.nearbyUnits(
-        border,
-        radius,
-        UnitType.Garrison,
-      )) {
-        if (
-          unit.owner() === other &&
-          unit.isActive() &&
-          !unit.isUnderConstruction() &&
-          unit.troops() > 0
-        ) {
-          worstStock = Math.max(worstStock, unit.troops());
-        }
+      const district = districts.districtOf(border);
+      if (district < 0) continue;
+      const garrison = districts.districtGarrison(district);
+      if (
+        garrison !== null &&
+        garrison.owner() === other &&
+        garrison.isActive() &&
+        !garrison.isUnderConstruction() &&
+        garrison.troops() > 0
+      ) {
+        worstStock = Math.max(worstStock, garrison.troops());
       }
     }
     return worstStock;

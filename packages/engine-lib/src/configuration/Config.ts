@@ -110,6 +110,16 @@ export class Config {
     return 30 * 10; // 30 seconds
   }
 
+  /**
+   * Base radius (tiles) of a garrison's district — the jittered Voronoi cell
+   * that replaces the round radius as the garrison's operative area. Capture,
+   * raid, defense and supply all work on the district. Lives in the shared
+   * Config so the client renderer derives identical districts.
+   */
+  garrisonDistrictRadius(): number {
+    return 25;
+  }
+
   // Doomsday Clock config, resolved against defaults. One read per tick.
   doomsdayClockConfig(): typeof DOOMSDAY_CLOCK_DEFAULTS {
     const c = this._gameConfig.doomsdayClock;

@@ -161,6 +161,8 @@ const DERIVED_FIELDS = new Set<string>([
   // Config / EngineConfig
   "unitInfoCache",
   "engineUnitInfoCache",
+  // GarrisonDistricts: derived cache, rebuilt lazily on the next sync().
+  "_garrisonDistricts",
   // executions: basic
   "nbuf", // PlayerExecution scratch neighbor buffers
   "nbuf8",

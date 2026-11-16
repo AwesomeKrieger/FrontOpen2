@@ -12,7 +12,7 @@ import { getMode, simpleHash } from "@openfront/engine-lib/Util";
 import { z } from "zod";
 import { EngineConfig } from "../configuration/EngineConfig";
 import { AttackExecution } from "../execution/AttackExecution";
-import { Execution, Game, Player } from "../game/Game";
+import { Execution, Game, Player, Unit } from "../game/Game";
 import {
   bumpTraversalGeneration,
   tileTraversalScratch,
@@ -32,6 +32,11 @@ const CLUSTER_SURROUNDED = 1;
 /** Ticks between garrison raid passes. Raids are per-player so the player
  *  offset spreads them across ticks; each pass drains stocked garrisons. */
 const TICKS_PER_GARRISON_RAID = 50;
+
+/** Ticks between district-majority checks per garrison. The offset by unit
+ *  id spreads the counting work across ticks; capture latency is bounded by
+ *  this interval (≤ 1 s at 10 Hz). */
+const DISTRICT_CAPTURE_CHECK_TICKS = 10;
 
 export class PlayerExecution implements Execution {
   private ticksPerClusterCalc = TICKS_PER_CLUSTER_CALC;
@@ -90,6 +95,13 @@ export class PlayerExecution implements Execution {
       }
       if (u.type() === UnitType.DefensePost) {
         u.delete(true, captor);
+      } else if (u.type() === UnitType.Garrison && u.owner().isAlive()) {
+        // Garrisons flip by district majority, not by tile capture: taking
+        // the garrison's own tile isn't enough, half the Landkreis is. The
+        // owner's own execution checks the counts (see
+        // maybeGarrisonDistrictCapture). A dead owner has no execution left,
+        // so the tile-capture rule takes over here.
+        continue;
       } else {
         captor.captureUnit(u);
       }
@@ -115,6 +127,7 @@ export class PlayerExecution implements Execution {
     const troopInc = this.config.troopIncreaseRate(this.player);
     this.player.addTroops(troopInc);
     this.maybeGarrisonRaids(ticks);
+    this.maybeGarrisonDistrictCapture(ticks);
     let goldFromWorkers = this.config.goldAdditionRate(this.player);
     if (this.player.hasTech(TechId.Industry)) {
       // Industry: +15% worker income, in whole gold pieces (deterministic).
@@ -188,7 +201,7 @@ export class PlayerExecution implements Execution {
       if (stock <= 0) {
         continue;
       }
-      const target = this.garrisonRaidTarget(garrison.tile());
+      const target = this.garrisonRaidTarget(garrison);
       if (target === null) {
         continue;
       }
@@ -200,25 +213,61 @@ export class PlayerExecution implements Execution {
   }
 
   /**
+   * District capture ("die Hälfte des Landkreises"): a garrison flips to
+   * whoever controls at least half of its district's land tiles — the
+   * captor takes it with its stationed stock, and the district (and its
+   * borders on the map) stays put because membership depends only on the
+   * site, never on ownership. Checked every DISTRICT_CAPTURE_CHECK_TICKS
+   * ticks, offset by unit id so the per-tile counting spreads across ticks.
+   */
+  private maybeGarrisonDistrictCapture(ticks: number): void {
+    const garrisons = this.player.units(UnitType.Garrison);
+    if (garrisons.length === 0) {
+      return;
+    }
+    const districts = this.mg.garrisonDistricts();
+    districts.sync();
+    for (const garrison of garrisons) {
+      if (!garrison.isActive() || garrison.isMarkedForDeletion()) {
+        continue;
+      }
+      if ((ticks + garrison.id()) % DISTRICT_CAPTURE_CHECK_TICKS !== 0) {
+        continue;
+      }
+      const district = districts.districtOfGarrison(garrison);
+      if (district < 0) {
+        continue;
+      }
+      const claimant = districts.majorityClaimant(district);
+      if (claimant === null || claimant === this.player) {
+        continue;
+      }
+      if (this.player.isFriendly(claimant)) {
+        continue;
+      }
+      claimant.captureUnit(garrison);
+    }
+  }
+
+  /**
    * Finds the nearest non-friendly tile adjacent to this player's territory
-   * within the garrison's raid radius (BFS through own tiles starting at the
-   * garrison). Returns the raid target — `targetID` is a player id, or null
-   * for terra nullius expansion — or null when the garrison has nothing in
-   * reach.
+   * inside the garrison's district (BFS through own tiles starting at the
+   * garrison — the district replaces the old round raid radius). Returns the
+   * raid target — `targetID` is a player id, or null for terra nullius
+   * expansion — or null when the district offers nothing to raid.
    */
   private garrisonRaidTarget(
-    garrisonTile: TileRef,
+    garrison: Unit,
   ): { targetID: PlayerID | null } | null {
     const mg = this.mg!;
-    const radius = this.mg.config().garrisonSupplyRadius();
-    const radiusSquared = radius * radius;
-    const gx = mg.x(garrisonTile);
-    const gy = mg.y(garrisonTile);
-    const inside = (t: TileRef) => {
-      const dx = mg.x(t) - gx;
-      const dy = mg.y(t) - gy;
-      return dx * dx + dy * dy < radiusSquared;
-    };
+    const districts = mg.garrisonDistricts();
+    districts.sync();
+    const district = districts.districtOfGarrison(garrison);
+    if (district < 0) {
+      return null;
+    }
+    const garrisonTile = garrison.tile();
+    const inside = (t: TileRef) => districts.districtOf(t) === district;
 
     const scratch = tileTraversalScratch(mg);
     const gen = bumpTraversalGeneration(scratch);
@@ -235,6 +284,11 @@ export class PlayerExecution implements Execution {
         scratch.visited[nt] = gen;
         const owner = mg.owner(nt);
         if (owner !== this.player) {
+          // Raid targets must lie inside the district too — the garrison's
+          // troops take the field within its Landkreis, not beyond it.
+          if (!inside(nt)) {
+            continue;
+          }
           // Terra nullius or land annexed by someone else.
           if (!owner.isPlayer()) {
             return { targetID: null };

@@ -89,6 +89,8 @@ import {
   Player,
   Unit,
 } from "./Game";
+import type { GarrisonDistricts } from "./GarrisonDistricts";
+import { GarrisonDistrictsImpl } from "./GarrisonDistricts";
 import { PlayerImpl } from "./PlayerImpl";
 import { RailNetwork } from "./RailNetwork";
 import {
@@ -1492,6 +1494,13 @@ export class GameImpl implements Game {
   }
   railNetwork(): RailNetwork {
     return this._railNetwork;
+  }
+  private _garrisonDistricts: GarrisonDistrictsImpl | null = null;
+  garrisonDistricts(): GarrisonDistricts {
+    if (this._garrisonDistricts === null) {
+      this._garrisonDistricts = new GarrisonDistrictsImpl(this);
+    }
+    return this._garrisonDistricts;
   }
   mirvsLaunched(): number {
     return this._mirvsLaunched;

@@ -161,6 +161,10 @@ export interface RenderSettings {
     friendlyTintR: number;
     friendlyTintG: number;
     friendlyTintB: number;
+    /** Opacity of the garrison-district border tiles (0..1). */
+    districtEdgeAlpha: number;
+    /** Opacity of the faint district interior fill (0..1). */
+    districtFillAlpha: number;
   };
   /** Alt-view affiliation colors (0–1 RGB). */
   affiliation: {

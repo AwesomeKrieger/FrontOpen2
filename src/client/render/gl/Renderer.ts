@@ -37,6 +37,7 @@ import { BorderStampPass } from "./passes/BorderStampPass";
 import { CoordinateGridPass } from "./passes/CoordinateGridPass";
 import { CrosshairPass } from "./passes/CrosshairPass";
 import { DefenseCoveragePass } from "./passes/DefenseCoveragePass";
+import { DistrictPass } from "./passes/DistrictPass";
 import { FalloutBloomPass } from "./passes/FalloutBloomPass";
 import { FalloutLightPass } from "./passes/FalloutLightPass";
 import { FxPass } from "./passes/fx-pass";
@@ -124,6 +125,7 @@ export class GPURenderer {
   private borderStampPass: BorderStampPass;
   private borderPass: BorderComputePass;
   private defenseCoveragePass: DefenseCoveragePass;
+  private districtPass: DistrictPass;
   private bloomPass: FalloutBloomPass;
   private pointLightPass: PointLightPass;
   private falloutLightPass: FalloutLightPass;
@@ -409,6 +411,16 @@ export class GPURenderer {
       mapW,
       mapH,
       this.res.tileTex,
+      this.settings,
+    );
+
+    // --- District overlay (garrison Landkreise) — one RGBA8 texel per tile,
+    // drawn as a full-map quad right after territory. ---
+    this.districtPass = new DistrictPass(
+      gl,
+      mapW,
+      mapH,
+      this.paletteTex,
       this.settings,
     );
 
@@ -1047,6 +1059,15 @@ export class GPURenderer {
     this.worldTextPass.setGarrisonLabels(labels);
   }
 
+  /**
+   * Replaces the garrison-district overlay data (mapW×mapH RGBA bytes:
+   * R,G = district index+1, B,A = owner smallID). null clears the overlay.
+   * Uploaded only when the garrison set changes; see DistrictOverlayController.
+   */
+  setDistrictData(data: Uint8Array | null): void {
+    this.districtPass.setDistrictData(data);
+  }
+
   applyBonusEvents(events: BonusEvent[]): void {
     if (events.length === 0) return;
     // In live game, filter to local player only. In replay (localPlayerID=0), show all.
@@ -1359,6 +1380,9 @@ export class GPURenderer {
       layerPass.draw(cam);
     }
     if (pe.territory) this.territoryPass.draw(cam);
+    // Garrison district overlay sits directly on the territory fill so the
+    // district borders read against the owner colors.
+    this.districtPass.draw(cam);
   }
 
   private renderOverlays(cam: Float32Array, zoom: number): void {
@@ -1500,6 +1524,7 @@ export class GPURenderer {
     this.borderStampPass.dispose();
     this.borderPass.dispose();
     this.defenseCoveragePass.dispose();
+    this.districtPass.dispose();
     this.bloomPass.dispose();
     this.pointLightPass.dispose();
     this.falloutLightPass.dispose();

@@ -304,12 +304,13 @@ export class AttackExecution implements Execution {
   }
 
   /**
-   * Garrison supply: the nearest stocked own garrison within supply radius of
-   * the attack front refunds the pool by the share of the attack it covers,
-   * and that share is drawn from the garrison's stationed stock instead. The
-   * attack keeps its full strength — but campaigns now sustain where the
-   * troops actually live, so far-flung attacks and empty garrisons must rely
-   * on the (slower-regenerating) global pool.
+   * Garrison supply: the garrison whose district contains the attack front
+   * (nearest stocked own garrison within supply radius as a fallback)
+   * refunds the pool by the share of the attack it covers, and that share is
+   * drawn from the garrison's stationed stock instead. The attack keeps its
+   * full strength — but campaigns now sustain where the troops actually
+   * live, so far-flung attacks and empty garrisons must rely on the
+   * (slower-regenerating) global pool.
    */
   private applyGarrisonSupply() {
     const front = this.frontCentroid();
@@ -321,16 +322,38 @@ export class AttackExecution implements Execution {
     const startTroops = this.startTroops ?? 0;
     let best: Unit | null = null;
     let bestDist = radius * radius;
-    for (const garrison of this._owner.units(UnitType.Garrison)) {
-      if (garrison.isMarkedForDeletion() || garrison.troops() <= 0) {
-        continue;
-      }
-      const dx = map.x(garrison.tile()) + 0.5 - front.x;
-      const dy = map.y(garrison.tile()) + 0.5 - front.y;
-      const dist = dx * dx + dy * dy;
-      if (dist <= bestDist) {
-        bestDist = dist;
+    // District first: the garrison seated over the front supplies it.
+    const districts = this.mg.garrisonDistricts();
+    const frontTile = map.ref(
+      Math.max(0, Math.min(map.width() - 1, Math.floor(front.x))),
+      Math.max(0, Math.min(map.height() - 1, Math.floor(front.y))),
+    );
+    const district = districts.districtOf(frontTile);
+    if (district >= 0) {
+      const garrison = districts.districtGarrison(district);
+      if (
+        garrison !== null &&
+        garrison.owner() === this._owner &&
+        !garrison.isMarkedForDeletion() &&
+        garrison.troops() > 0
+      ) {
         best = garrison;
+      }
+    }
+    // Fallback: the old radius scan, for fronts that jitter just outside
+    // their district or maps where the front tile is water/no district.
+    if (best === null) {
+      for (const garrison of this._owner.units(UnitType.Garrison)) {
+        if (garrison.isMarkedForDeletion() || garrison.troops() <= 0) {
+          continue;
+        }
+        const dx = map.x(garrison.tile()) + 0.5 - front.x;
+        const dy = map.y(garrison.tile()) + 0.5 - front.y;
+        const dist = dx * dx + dy * dy;
+        if (dist <= bestDist) {
+          bestDist = dist;
+          best = garrison;
+        }
       }
     }
     if (best === null) {
@@ -370,6 +393,9 @@ export class AttackExecution implements Execution {
     if (this.attack === null) {
       throw new Error("Attack not initialized");
     }
+    // Once per attack per tick: keep the district cache current so the
+    // defense/supply lookups below see the garrison set as of this tick.
+    this.mg.garrisonDistricts().sync();
     let troopCount = this.attack.troops(); // cache troop count
     const targetIsPlayer = this.target.isPlayer(); // cache target type
     const targetPlayer = targetIsPlayer ? (this.target as Player) : null; // cache target player
@@ -448,20 +474,24 @@ export class AttackExecution implements Execution {
         continue;
       }
       this.addNeighbors(tileToConquer);
-      // Defender garrisons near this tile defend it while they have stock.
+      // The tile's district garrison defends it while it has stock — O(1)
+      // district lookup instead of a radius scan over nearby units.
       let garrisonStock = 0;
       let defGarrisons: Unit[] | null = null;
       if (targetPlayer !== null) {
-        defGarrisons = this.mg
-          .nearbyUnits(
-            tileToConquer,
-            this.mg.config().garrisonDefenseRadius(),
-            UnitType.Garrison,
-            ({ unit }) => unit.owner().id() === targetPlayer.id(),
-          )
-          .map((n) => n.unit);
-        for (const garrison of defGarrisons) {
-          garrisonStock += garrison.troops();
+        const districts = this.mg.garrisonDistricts();
+        const district = districts.districtOf(tileToConquer);
+        if (district >= 0) {
+          const garrison = districts.districtGarrison(district);
+          if (
+            garrison !== null &&
+            garrison.owner().id() === targetPlayer.id() &&
+            garrison.isActive() &&
+            !garrison.isUnderConstruction()
+          ) {
+            garrisonStock = garrison.troops();
+            defGarrisons = [garrison];
+          }
         }
       }
       const outcomes = this.mg
